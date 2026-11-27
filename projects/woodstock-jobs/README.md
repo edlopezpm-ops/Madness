@@ -64,7 +64,11 @@ Para regenerar desde esta carpeta:
 
 ```sh
 python build.py
+python -m unittest discover -s . -p 'test_*.py'
 ```
+
+Las pruebas comprueban que el generador rechace coordenadas fuera del radio,
+distancias guardadas inconsistentes e identificadores de ubicación duplicados.
 
 El generador incorpora, sin modificarla, la marca AEKR ya existente en
 `../weekly-leverage/aekr-mark.png`. El HTML resultante no necesita ese archivo para

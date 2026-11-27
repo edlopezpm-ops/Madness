@@ -10,12 +10,14 @@ from __future__ import annotations
 import base64
 import html
 import json
+import math
 import re
 from collections import Counter
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
 ROOT = Path(__file__).resolve().parent
+EARTH_RADIUS_MILES = 3_958.7613
 PUBLIC_URL = "https://htmlpreview.github.io/?https://github.com/edlopezpm-ops/Madness/blob/add-woodstock-job-directory-2026-11-14/projects/woodstock-jobs/index.html"
 REPOSITORY_URL = "https://github.com/edlopezpm-ops/Madness/tree/add-woodstock-job-directory-2026-11-14/projects/woodstock-jobs"
 STATUS_LABELS = {
@@ -43,6 +45,19 @@ def safe_url(value):
     if not isinstance(value, str) or urlparse(value).scheme != "https":
         raise ValueError(f"Expected an HTTPS public source: {value!r}")
     return esc(value)
+
+
+def distance_miles(center, location):
+    for point in (center, location):
+        if not (-90 <= point["lat"] <= 90 and -180 <= point["lon"] <= 180):
+            raise ValueError("Coordinates must be valid latitude and longitude values.")
+    center_lat, center_lon = map(math.radians, (center["lat"], center["lon"]))
+    location_lat, location_lon = map(math.radians, (location["lat"], location["lon"]))
+    haversine = (
+        math.sin((location_lat - center_lat) / 2) ** 2
+        + math.cos(center_lat) * math.cos(location_lat) * math.sin((location_lon - center_lon) / 2) ** 2
+    )
+    return 2 * EARTH_RADIUS_MILES * math.asin(math.sqrt(min(haversine, 1)))
 
 
 def link(url, text, class_name="", label=""):
@@ -98,15 +113,21 @@ def build():
     data = json.loads((ROOT / "jobs.json").read_text(encoding="utf-8"))
     jobs = data["jobs"]
     locations = {item["id"]: item for item in data["locations"]}
-    assert jobs and len({item["id"] for item in jobs}) == len(jobs), "Job IDs must be unique."
+    if not jobs or len({item["id"] for item in jobs}) != len(jobs):
+        raise ValueError("At least one job is required, and job IDs must be unique.")
+    if len(locations) != len(data["locations"]):
+        raise ValueError("Location IDs must be unique.")
     for job in jobs:
-        assert job["locationId"] in locations, job["id"]
-        assert job["status"] in STATUS_LABELS, job["id"]
+        if job["locationId"] not in locations or job["status"] not in STATUS_LABELS:
+            raise ValueError(f"Invalid location or status for job {job['id']}.")
         safe_url(job["url"])
     used_locations = {job["locationId"] for job in jobs}
-    for location_id in used_locations:
-        location = locations[location_id]
-        assert 0 <= location["distanceMiles"] <= 1, (location_id, location["distanceMiles"])
+    for location in locations.values():
+        actual_distance = distance_miles(data["center"], location)
+        if not 0 <= actual_distance <= 1:
+            raise ValueError(f"Location {location['id']} is outside the one-mile radius.")
+        if location["distanceMiles"] != round(actual_distance, 5):
+            raise ValueError(f"Stored distance for location {location['id']} does not match its coordinates.")
     counts = Counter(job["status"] for job in jobs)
     categories = sorted({job["category"] for job in jobs})
     sections = []
@@ -142,7 +163,8 @@ def build():
     for needle, value in replacements.items():
         template = template.replace(needle, value)
     template = template.replace('↗</', EXTERNAL_ICON + '</')
-    assert not re.search(r"@@[A-Z_]+@@", template), "Template contains an unresolved placeholder."
+    if re.search(r"@@[A-Z_]+@@", template):
+        raise ValueError("Template contains an unresolved placeholder.")
     (ROOT / "index.html").write_text(template, encoding="utf-8")
     print(json.dumps({"file": str(ROOT / "index.html"), "jobs": len(jobs), "businesses": len(used_locations), "statusCounts": counts}, ensure_ascii=False))
 
