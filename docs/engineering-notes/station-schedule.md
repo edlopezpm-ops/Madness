@@ -32,6 +32,40 @@ python docs/examples/station-schedule.py
 
 [Complete example](../examples/station-schedule.py). The script is intended to be run as supplied.
 
+## Locate the nearest station when the count changes
+
+With 47 samples there are 46 intervals. Adding one sample puts the midpoint
+between two stations. Use exact fractions to detect a tie before rounding
+coordinates for display. Paste this into Python 3 from the repository root.
+The original schedules print first.
+
+```python
+from fractions import Fraction
+import runpy
+
+# (kommiBo) Reuse both source lengths and vary only the number of samples.
+literals = runpy.run_path("docs/examples/station-schedule.py")["literals"]
+for source in ("HullSample.py", "CatHullSample.py"):
+    length = literals(source)["L"]
+    midpoint = Fraction(length, 2)
+    for count in (47, 48):
+        positions = [Fraction(length * i, count - 1) for i in range(count)]
+        offsets = [abs(x - midpoint) for x in positions]
+        distance = min(offsets)
+        nearest = [i for i, offset in enumerate(offsets) if offset == distance]
+        if count == 47:
+            assert nearest == [23] and distance == 0
+        else:
+            assert nearest == [23, 24] and distance == Fraction(length, 94)
+        print(source, count, nearest, round(float(distance), 3))
+```
+
+At 48 stations both central sections lie half a step from midships. The
+absolute X offset is 127.660 mm on the monohull and 148.936 mm on each
+catamaran hull. Choosing only the first minimum would hide the second,
+equally close section. The sampling change leaves Y and Z out of the
+calculation.
+
 ## Source anchors
 
 - [`HullSample.py`: `stations`](../../HullSample.py#L73).
